@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SolScan Web — Free Solana Wallet Scanner</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#0a0a0f;color:#e0e0e0;min-height:100vh}
+.header{background:linear-gradient(135deg,#1a1a2e,#16213e);padding:2rem;text-align:center;border-bottom:2px solid #9945ff}
+h1{font-size:2.5rem;background:linear-gradient(90deg,#9945ff,#14f195);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.subtitle{color:#888;margin-top:.5rem}
+.search-box{max-width:700px;margin:2rem auto;display:flex;gap:.5rem;padding:0 1rem}
+.search-box input{flex:1;padding:1rem;border-radius:12px;border:2px solid #333;background:#111;color:#fff;font-size:1rem;outline:none;transition:border .3s}
+.search-box input:focus{border-color:#9945ff}
+.search-box button{padding:1rem 2rem;border-radius:12px;border:none;background:linear-gradient(135deg,#9945ff,#14f195);color:#000;font-weight:bold;cursor:pointer;font-size:1rem}
+.search-box button:hover{opacity:.9}
+.results{max-width:800px;margin:1rem auto;padding:0 1rem}
+.card{background:#111;border:1px solid #222;border-radius:12px;padding:1.5rem;margin-bottom:1rem}
+.card h3{color:#14f195;margin-bottom:.5rem}
+.balance{font-size:2rem;color:#fff;font-weight:bold}
+.token-row{display:flex;justify-content:space-between;padding:.5rem 0;border-bottom:1px solid #1a1a1a}
+.token-name{color:#9945ff}
+.token-amount{color:#14f195}
+.loading{text-align:center;color:#9945ff;padding:2rem;display:none}
+.loading.active{display:block}
+.error{color:#ff4444;text-align:center;padding:1rem}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1rem;margin-top:1rem}
+.stat{background:#0a0a15;padding:1rem;border-radius:8px;text-align:center}
+.stat-value{font-size:1.5rem;color:#14f195;font-weight:bold}
+.stat-label{color:#666;font-size:.85rem}
+.footer{text-align:center;padding:2rem;color:#555;border-top:1px solid #222;margin-top:3rem}
+.footer a{color:#9945ff}
+.risk-badge{display:inline-block;padding:.25rem .75rem;border-radius:20px;font-size:.8rem;font-weight:bold}
+.risk-low{background:#14f19522;color:#14f195}
+.risk-medium{background:#f5a62322;color:#f5a623}
+.risk-high{background:#ff444422;color:#ff4444}
+.donate{background:#1a1a2e;border:1px solid #9945ff44;border-radius:12px;padding:1rem;margin:1rem auto;max-width:800px;text-align:center}
+.donate code{background:#000;padding:.25rem .5rem;border-radius:4px;font-size:.75rem;color:#14f195;word-break:break-all}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.5}}
+.loading.active{animation:pulse 1.5s infinite}
+</style>
+</head>
+<body>
+<div class="header">
+<h1>🔍 SolScan Web</h1>
+<p class="subtitle">Free Solana Wallet Scanner — Balances, Tokens, DeFi Audit</p>
+</div>
+
+<div class="search-box">
+<input type="text" id="wallet" placeholder="Enter any Solana wallet address..." value="">
+<button onclick="scan()">Scan</button>
+</div>
+
+<div class="loading" id="loading">⏳ Scanning wallet on Solana mainnet...</div>
+<div id="results" class="results"></div>
+
+<div class="donate">
+💡 <strong>Free & Open Source</strong> — Built by <a href="https://github.com/contactn8n410-del/solscan-cli" style="color:#9945ff">solscan-cli</a> team<br>
+<small>Tip jar: <code>EXEDJvuAaYt9yN5mwZRPdCP19tYuF6LWztnu6qpbepTq</code></small>
+</div>
+
+<div class="footer">
+<p>Powered by Solana public RPC — No API key needed — <a href="https://github.com/contactn8n410-del/solscan-cli">CLI Version (Rust)</a></p>
+<p style="margin-top:.5rem"><a href="https://github.com/contactn8n410-del/solscan-web">Source Code</a> · MIT License</p>
+</div>
+
+<script>
+const RPC = 'https://api.mainnet-beta.solana.com';
+
+async function rpc(method, params) {
+  const r = await fetch(RPC, {
+    method: 'POST',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({jsonrpc:'2.0',id:1,method,params})
+  });
+  return (await r.json()).result;
+}
+
+async function scan() {
+  const addr = document.getElementById('wallet').value.trim();
+  if (!addr || addr.length < 32) { alert('Enter a valid Solana address'); return; }
+  
+  const loading = document.getElementById('loading');
+  const results = document.getElementById('results');
+  loading.classList.add('active');
+  results.innerHTML = '';
+
+  try {
+    // Get SOL balance
+    const bal = await rpc('getBalance', [addr, {commitment:'confirmed'}]);
+    const solBal = (bal.value / 1e9).toFixed(6);
+    
+    // Get token accounts
+    const tokens = await rpc('getTokenAccountsByOwner', [addr, {programId:'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'}, {encoding:'jsonParsed',commitment:'confirmed'}]);
+    
+    // Get Token-2022 accounts
+    const tokens22 = await rpc('getTokenAccountsByOwner', [addr, {programId:'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb'}, {encoding:'jsonParsed',commitment:'confirmed'}]);
+    
+    const allTokens = [...(tokens?.value||[]), ...(tokens22?.value||[])];
+    
+    // Get recent transactions
+    const sigs = await rpc('getSignaturesForAddress', [addr, {limit:10}]);
+    
+    // Render
+    let html = `<div class="card">
+      <h3>💰 SOL Balance</h3>
+      <div class="balance">${solBal} SOL</div>
+      <div class="stats">
+        <div class="stat"><div class="stat-value">${allTokens.length}</div><div class="stat-label">Token Accounts</div></div>
+        <div class="stat"><div class="stat-value">${(sigs||[]).length}</div><div class="stat-label">Recent TXs</div></div>
+        <div class="stat"><div class="stat-value">${allTokens.filter(t=>t.account.data.parsed.info.tokenAmount.uiAmount>0).length}</div><div class="stat-label">Active Tokens</div></div>
+      </div>
+    </div>`;
+    
+    // Tokens
+    const activeTokens = allTokens.filter(t => t.account.data.parsed.info.tokenAmount.uiAmount > 0);
+    if (activeTokens.length > 0) {
+      html += `<div class="card"><h3>🪙 Tokens (${activeTokens.length})</h3>`;
+      for (const t of activeTokens) {
+        const info = t.account.data.parsed.info;
+        const mint = info.mint;
+        const amount = info.tokenAmount.uiAmountString || info.tokenAmount.uiAmount;
+        html += `<div class="token-row">
+          <span class="token-name" title="${mint}">${mint.slice(0,4)}...${mint.slice(-4)}</span>
+          <span class="token-amount">${amount}</span>
+        </div>`;
+      }
+      html += `</div>`;
+    }
+    
+    // Recent transactions
+    if (sigs && sigs.length > 0) {
+      html += `<div class="card"><h3>📜 Recent Transactions</h3>`;
+      for (const s of sigs) {
+        const date = new Date(s.blockTime * 1000).toLocaleString();
+        const status = s.err ? '❌' : '✅';
+        html += `<div class="token-row">
+          <span>${status} <a href="https://solscan.io/tx/${s.signature}" target="_blank" style="color:#9945ff">${s.signature.slice(0,8)}...${s.signature.slice(-8)}</a></span>
+          <span style="color:#666">${date}</span>
+        </div>`;
+      }
+      html += `</div>`;
+    }
+    
+    // Security quick check
+    const emptyAccounts = allTokens.filter(t => t.account.data.parsed.info.tokenAmount.uiAmount === 0).length;
+    const reclaimable = (emptyAccounts * 0.00203928).toFixed(4);
+    html += `<div class="card"><h3>🛡️ Quick Security Audit</h3>
+      <div class="token-row"><span>Empty token accounts (reclaimable rent)</span><span>${emptyAccounts} (~${reclaimable} SOL)</span></div>
+      <div class="token-row"><span>Token programs used</span><span>${tokens?.value?.length?'SPL Token':'—'} ${tokens22?.value?.length?'+ Token-2022':''}</span></div>
+      <div class="token-row"><span>Transaction activity</span><span class="risk-badge ${(sigs||[]).length>5?'risk-low':'risk-medium'}">${(sigs||[]).length>5?'Active':'Low Activity'}</span></div>
+    </div>`;
+    
+    results.innerHTML = html;
+  } catch(e) {
+    results.innerHTML = `<div class="error">Error: ${e.message}. Try again or check the address.</div>`;
+  }
+  loading.classList.remove('active');
+}
+
+// Allow Enter key
+document.getElementById('wallet').addEventListener('keypress', e => { if(e.key==='Enter') scan(); });
+
+// Demo: scan our own wallet on load
+if (!location.search) document.getElementById('wallet').value = 'EXEDJvuAaYt9yN5mwZRPdCP19tYuF6LWztnu6qpbepTq';
+</script>
+</body>
+</html>
